@@ -72,6 +72,47 @@ function deleteChat(id, e) {
   }
 }
 
+function startRename(id) {
+  const item = document.querySelector(`.conversation-item[data-id="${id}"]`);
+  if (!item) return;
+  const span = item.querySelector('.chat-title');
+  if (!span) return;
+  const conv = conversations.find(c => c.id === id);
+  if (!conv) return;
+
+  const input = document.createElement('input');
+  input.className = 'chat-rename-input';
+  input.type = 'text';
+  input.value = conv.customTitle ? conv.title : '';
+  input.placeholder = getChatTitle(conv);
+  input.setAttribute('autofocus', '');
+
+  span.replaceWith(input);
+  input.focus();
+  input.select();
+
+  function finish(save) {
+    const val = input.value.trim();
+    if (save && val) {
+      conv.customTitle = true;
+      conv.title = val;
+      saveData();
+      render();
+      renderMessages();
+    } else {
+      render();
+    }
+  }
+
+  input.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { finish(true); }
+    else if (e.key === 'Escape') { finish(false); }
+  });
+
+  input.addEventListener('blur', () => finish(true));
+}
+
 function selectChat(id) {
   activeId = id;
   saveData();
@@ -79,18 +120,25 @@ function selectChat(id) {
   renderMessages();
 }
 
+function getChatTitle(c) {
+  if (c.customTitle) return c.title;
+  if (c.messages.length > 0) {
+    const t = c.messages[0].content;
+    return t.length > 40 ? t.slice(0, 40) + '...' : t;
+  }
+  return 'New chat';
+}
+
 function render() {
   const container = document.getElementById('conversations');
   const convs = conversations.length > 0 ? conversations : [];
   container.innerHTML = convs.map(c => {
-    const title = c.messages.length > 0
-      ? c.messages[0].content.slice(0, 40) + (c.messages[0].content.length > 40 ? '...' : '')
-      : 'New chat';
+    const title = getChatTitle(c);
     const isActive = c.id === activeId;
     return `
-      <div class="conversation-item ${isActive ? 'active' : ''}" onclick="selectChat('${c.id}')">
+      <div class="conversation-item ${isActive ? 'active' : ''}" draggable="true" data-id="${c.id}">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-        <span>${escapeHtml(title)}</span>
+        <span class="chat-title">${escapeHtml(title)}</span>
         <button class="delete-btn" onclick="deleteChat('${c.id}', event)" title="Delete chat">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
         </button>
@@ -149,7 +197,7 @@ function addMessage(role, content) {
     conv = getActiveConversation();
   }
   conv.messages.push({ role, content });
-  if (role === 'user' && conv.messages.length === 1) {
+  if (role === 'user' && conv.messages.length === 1 && !conv.customTitle) {
     conv.title = content.slice(0, 60);
   }
   saveData();
@@ -295,6 +343,103 @@ function loadTheme() {
   }
 }
 
+// Conversation reorder via drag & drop
+let dragSrcId = null;
+
+function initDragReorder() {
+  const container = document.getElementById('conversations');
+
+  container.addEventListener('click', e => {
+    const item = e.target.closest('.conversation-item');
+    if (!item) return;
+    if (e.target.closest('.delete-btn')) return;
+    if (e.target.closest('.chat-rename-input')) return;
+    const id = item.dataset.id;
+    if (activeId === id) return;
+    container.querySelectorAll('.conversation-item').forEach(el => {
+      el.classList.toggle('active', el.dataset.id === id);
+    });
+    activeId = id;
+    saveData();
+    renderMessages();
+  });
+
+  container.addEventListener('dblclick', e => {
+    const item = e.target.closest('.conversation-item');
+    if (!item) return;
+    if (e.target.closest('.delete-btn')) return;
+    startRename(item.dataset.id);
+  });
+
+  container.addEventListener('dragstart', e => {
+    const item = e.target.closest('.conversation-item');
+    if (!item) return;
+    dragSrcId = item.dataset.id;
+    item.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', item.dataset.id);
+  });
+
+  container.addEventListener('dragend', e => {
+    const item = e.target.closest('.conversation-item');
+    if (item) item.classList.remove('dragging');
+    container.querySelectorAll('.conversation-item').forEach(el => {
+      el.classList.remove('drag-over-top', 'drag-over-bottom');
+    });
+    dragSrcId = null;
+  });
+
+  container.addEventListener('dragover', e => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const target = e.target.closest('.conversation-item');
+    if (!target || target.dataset.id === dragSrcId) return;
+
+    const rect = target.getBoundingClientRect();
+    const midY = rect.top + rect.height / 2;
+    const isAbove = e.clientY < midY;
+
+    container.querySelectorAll('.conversation-item').forEach(el => {
+      el.classList.remove('drag-over-top', 'drag-over-bottom');
+    });
+    target.classList.add(isAbove ? 'drag-over-top' : 'drag-over-bottom');
+  });
+
+  container.addEventListener('dragleave', e => {
+    const target = e.target.closest('.conversation-item');
+    if (target) {
+      target.classList.remove('drag-over-top', 'drag-over-bottom');
+    }
+  });
+
+  container.addEventListener('drop', e => {
+    e.preventDefault();
+    const target = e.target.closest('.conversation-item');
+    if (!target || target.dataset.id === dragSrcId) return;
+
+    const fromIdx = conversations.findIndex(c => c.id === dragSrcId);
+    const toIdx = conversations.findIndex(c => c.id === target.dataset.id);
+    if (fromIdx === -1 || toIdx === -1) return;
+
+    const rect = target.getBoundingClientRect();
+    const midY = rect.top + rect.height / 2;
+    const insertAfter = e.clientY > midY;
+
+    const [moved] = conversations.splice(fromIdx, 1);
+    const adjustedToIdx = conversations.findIndex(c => c.id === target.dataset.id);
+    const insertIdx = insertAfter ? adjustedToIdx + 1 : adjustedToIdx;
+    conversations.splice(insertIdx, 0, moved);
+
+    container.querySelectorAll('.conversation-item').forEach(el => {
+      el.classList.remove('drag-over-top', 'drag-over-bottom');
+    });
+    dragSrcId = null;
+
+    saveData();
+    render();
+  });
+}
+
 // Sidebar resize
 const SIDEBAR_MIN = 180;
 const SIDEBAR_MAX_RATIO = 0.5;
@@ -350,6 +495,7 @@ loadData();
 loadTheme();
 loadSidebarWidth();
 initResize();
+initDragReorder();
 if (activeId) {
   render();
   renderMessages();
