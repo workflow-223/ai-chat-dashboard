@@ -490,6 +490,26 @@ function loadSidebarWidth() {
   }
 }
 
+// Mobile sidebar toggle
+function toggleMobileSidebar() {
+  const sidebar = document.querySelector('.sidebar');
+  const backdrop = document.getElementById('sidebarBackdrop');
+  sidebar.classList.toggle('open');
+  backdrop.classList.toggle('open');
+}
+
+// Close mobile sidebar on conversation select
+const origSelectChat = selectChat;
+selectChat = function(id) {
+  origSelectChat(id);
+  if (window.innerWidth <= 768) {
+    const sidebar = document.querySelector('.sidebar');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    sidebar.classList.remove('open');
+    backdrop.classList.remove('open');
+  }
+};
+
 // Init
 loadData();
 loadTheme();
